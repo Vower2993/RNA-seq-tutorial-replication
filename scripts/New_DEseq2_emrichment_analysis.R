@@ -9,9 +9,10 @@
 
 ###################### load the raw count matrix #######################
 
-setwd("/Users/athind/Dropbox/RNAseq_using_DEseq2-april16/") #Path_to_working_directory
+# Run from the repository root directory
+dir.create("results", showWarnings = FALSE, recursive = TRUE)
 
-rawcount<-read.table ("RawCount_input.csv",header=TRUE,  sep=",",  row.names=1)
+rawcount <- read.table("data/RawCount_input.csv", header = TRUE, sep = ",", row.names = 1)
 
 ## Replace NAs by zero and changing the input to required format
 rawcount <- round(rawcount) 
@@ -26,7 +27,7 @@ rawcount <- rawcount[keep,]
 
 ###################### Data annotation  #################################
 
-anno <-read.table ("Annotation_of_samples_12_Samples_ALL.csv",header=TRUE,  sep=",", row.names = 1) ##In this case we have 3 coulmns (a) sample (b) Condition (c) batch
+anno <- read.table("data/Annotation_of_samples_12_Samples_ALL.csv", header = TRUE, sep = ",", row.names = 1) ##In this case we have 3 coulmns (a) sample (b) Condition (c) batch
 #rownames(anno) <- anno$sample  ##add rownames as sample name (if not already), because pca function check rownames of anno == col of data matrix
 
 table(anno$Condition)
@@ -256,8 +257,8 @@ pheatmap(top20_norm_v2 ,
 
 
 
-file <- paste('Deseq2_',firstC,'_v_',SecondC,'_results_significant_padj',p.threshold,'.csv',sep = '') 
-all_results <- paste('Deseq2_',firstC,'_v_',SecondC,'_all_results.csv',sep = '')
+file <- file.path("results", paste0("Deseq2_", firstC, "_v_", SecondC, "_results_significant_padj", p.threshold, ".csv"))
+all_results <- file.path("results", paste0("Deseq2_", firstC, "_v_", SecondC, "_all_results.csv"))
 
 res <- as.data.frame(res)
 View(res)
@@ -528,3 +529,6 @@ hsa04110 <- pathview(gene.data  = geneList,
 
 
 
+
+###################### Reproducibility #################################
+sessionInfo()

@@ -1,127 +1,75 @@
-### RNASeq tutorial for gene differential expression analysis and Functional enrichment analysis
+# RNA-Seq Differential Expression & Functional Enrichment Replication
 
-This tutorial was created for educational purposes.
+A structured replication of a bulk RNA-seq differential gene expression (DGE) and functional enrichment workflow in R, covering quality control, batch effect correction (`ComBat-seq`), differential expression (`DESeq2` / `edgeR`), visualization, and pathway enrichment (`clusterProfiler` / `ReactomePA`).
 
-Interested in exploring more applications of the RNASeq, Read here https://ro.uow.edu.au/test2021/3578/ 
+## Repository Structure
 
-Want to adjust for tumour purity Check  https://www.nature.com/articles/s41587-022-01440-w
-
-### About the RNA-Seq analysis
-The R script performs several steps in RNAseq gene differential expression analysis, including filtering, preprocessing, visualization, clustering, and Enrichment. For the analysis, several R Bioconductor packages are required to be installed (Installation commands are provided in the script. However, users can also refer to the Bioconductor website for detailed instructions). 
-
-### Main Bioconductor packages to be installed
- DESeq2, edgeR, biomaRt  (Very useful for gene filtering and annotations), PCAtools (PCA detailed analysis), ReactomePA (enrichment analysis)
-
-### [RNA-Seq-DGE.R](https://github.com/amarinderthind/RNA-seq-tutorial-for-gene-differential-expression-analysis/blob/master/RNA-Seq-DGE.R) is the R script.
-  [RNA-Seq-DGE.rmd](https://github.com/amarinderthind/RNA-seq-tutorial-for-gene-differential-expression-analysis/blob/master/RNA-Seq-DGE.rmd) used to create an output of the script shown in [the PDF file here](https://github.com/amarinderthind/RNA-seq-tutorial-for-gene-differential-expression-analysis/blob/master/RNA-Seq-DGE.pdf).
-
-No significant enrichment was found from the demo example, so enrichment plots are empty or commented. 
-
-### Note:
-If data is obtained by different batch processing please consider ~batch (batch effect in the design matrix) or use CombatSeq as defined in the new script. 
-
-
-### Required data files
-You should have a raw count and annotation/metadata file for running this analysis. Raw count files are usually obtained from tools such as featureCount, Rsem etc.
-
-```
-setwd("/Users/Path") #Path_to_working_directory
-
-rawcount<-read.table ("RawCount_input.csv",header=TRUE,  sep=",",  row.names=1)
-
-## Replace NAs by zero and change the input to the required format
-rawcount <- round(rawcount) 
-rawcount[is.na(rawcount)] <- 0
+```text
+.
+├── data/
+│   ├── RawCount_input.csv                      # Raw gene count matrix (12 samples)
+│   └── Annotation_of_samples_12_Samples_ALL.csv # Sample metadata (Sample, Condition, Batch, Sex)
+├── scripts/
+│   ├── New_DEseq2_emrichment_analysis.R        # Main workflow: QC, ComBat-seq, DESeq2, ORA/GSEA
+│   └── OLDE_DESEQ2_and_edgeR_DGE.R             # Reference script comparing DESeq2 and edgeR
+├── docs/
+│   ├── RNA-Seq-DGE.pdf                         # Rendered tutorial report
+│   └── RNAseq.pdf                              # Reference slides/notes
+├── results/                                    # Generated DGE result tables
+├── .gitignore
+└── README.md
 ```
 
-Loading and filtering Data annotation  file
+## Workflow Overview
 
-```
-anno <-read.table ("Annotation_of_samples_12_Samples_ALL.csv",header=TRUE,  sep=",", row.names = 1) ##, In this case, we have 3 columns (a) sample (b) Condition (c) batch
-#rownames(anno) <- anno$sample  ##add row names as sample name (if not already), because PCA function check row names of anno == col of the data matrix
+1. **Data Loading & Filtering** (`scripts/New_DEseq2_emrichment_analysis.R`)
+   - Reads raw count matrix and sample metadata from `data/`.
+   - Rounds counts, replaces `NA` values with `0`, and filters out lowly expressed genes (retained if expressed in >= 20% of samples).
+2. **Pre-DE Quality Control & Batch Correction**
+   - Generates `log2(counts + 1)` PCA plots (biplot, screeplot, pairsplot) using `PCAtools` on the top 1,000 most variable genes.
+   - Applies `sva::ComBat_seq()` to adjust for batch effects while preserving `Condition` signal, and removes outlier samples (`sample_7`, `sample_8`) before re-running batch adjustment.
+3. **Differential Expression Analysis (`DESeq2`)**
+   - Builds `DESeqDataSetFromMatrix` with `~ Condition` on batch-adjusted counts.
+   - Applies Variance Stabilizing Transformation (`vst`), inspects dispersion estimates (`plotDispEsts`), and extracts pairwise contrast results (`Condition_A` vs `Condition_B`).
+   - Visualizes results with volcano plots (`EnhancedVolcano`), normalized count plots, and heatmaps (`pheatmap`), and exports results to `results/`.
+4. **Functional Enrichment Analysis**
+   - Performs Over-Representation Analysis (ORA) and Gene Set Enrichment Analysis (GSEA) for GO/KEGG/Reactome pathways (`clusterProfiler`, `ReactomePA`, `pathview`).
 
-table(anno$Condition)
+## Requirements
 
-library(tidyverse)
-library('dplyr') ##HAS COUNT FUNCTION
+- **R** (>= 4.1 recommended)
+- **CRAN packages**: `tidyverse`, `dplyr`, `ggplot2`, `matrixStats`, `pheatmap`, `RColorBrewer`
+- **Bioconductor packages**: `DESeq2`, `edgeR`, `sva`, `PCAtools`, `EnhancedVolcano`, `biomaRt`, `clusterProfiler`, `ReactomePA`, `pathview`, `org.Hs.eg.db`
 
-### In case you want to consider the subset of samples based on some condition (when multiple e.g. >3 )
-#anno <- anno %>% 
-#  as.data.frame %>%
-#  filter(anno$Condition =='Condition_A' |anno$Condition =='Condition_B' | anno$Condition == 'Condition_C' )  %>%
-#  arrange(Condition)  	#Arrange rows by padj values 
-```
-sort anno based on condition ## sorted conditional sample representation in heatmap 
+Install Bioconductor dependencies in R:
 
-```
-anno <- anno %>% 
-  as.data.frame %>%
-  arrange(Condition) 
-```
+```r
+if (!requireNamespace("BiocManager", quietly = TRUE))
+  install.packages("BiocManager")
 
-PCA plot for pre-DE investigation  
-
-```
-library(PCAtools)
-
-anno <- anno[match(colnames(rawcount), anno$Sample),] ## reordering anno rows with colnames of rawcount
-lograwcount <- as.matrix(log2(rawcount +1))  ## log transformation of rawcount for PCA plot 
-
- top1000.order <- head(order(matrixStats::rowVars(lograwcount), decreasing = TRUE), 1000) ## taking top 1000 genes having the highest variance selected from all the genes in the input
-  p <- PCAtools::pca(mat = lograwcount[top1000.order,], metadata = anno, removeVar = 0.01) ## performing PCA
-
-  biplot(p,                                                       #visualization of PCA plot
-       lab = paste0(p$metadata$Sample),
-        colby = 'Batch',  #Sample #Batch #Condition #sex
-        hline = 0, vline = 0,
-        legendPosition = 'right',
-         encircle = T )
-  
-  screeplot(p, axisLabSize = 18, titleLabSize = 22) ## This plot shows how much variation in the data is explained by which PC component.
-  pairsplot(p) ## draw various combinations of the PCA plot
+BiocManager::install(c(
+  "DESeq2", "edgeR", "sva", "PCAtools", "EnhancedVolcano",
+  "biomaRt", "clusterProfiler", "ReactomePA", "pathview", "org.Hs.eg.db"
+))
 ```
 
+## Running the Analysis
 
+Clone the repository and run the main script from the **repository root**:
 
+```bash
+git clone https://github.com/Vower2993/RNA-seq-tutorial-replication.git
+cd RNA-seq-tutorial-replication
+Rscript scripts/New_DEseq2_emrichment_analysis.R
+```
 
-### Plots 
+Output tables are written to `results/`.
 
-#### PCA plots for initial QC
+## References & Attribution
 
- <p align="center">
-<img src="https://user-images.githubusercontent.com/45668229/166874766-39a3a488-f97e-44b9-b704-659415aba683.png" width=45% height="25%">&nbsp; &nbsp; &nbsp; &nbsp;
-<img src="https://user-images.githubusercontent.com/45668229/166874917-03255c28-b586-4a26-9b24-20e5dbcc2299.png" width=45% height="25%">
- 
-</p>
-
-#### Dot plot and HeatMap
-
-
-<p align="center">
-<img src="https://user-images.githubusercontent.com/45668229/151488929-7f5c2517-935d-472c-96fc-c91e0afe2642.png" width=45% height="25%">&nbsp; &nbsp; &nbsp; &nbsp;
-<img src="https://user-images.githubusercontent.com/45668229/151488668-0722347f-6768-47db-8ea1-7fb6d42b2e8c.png" width=45% height="25%">
- 
-<img src="https://user-images.githubusercontent.com/45668229/151488762-172ce41c-d5d5-46d2-b1b2-977f91db9365.png" width=85% height="700">&nbsp; &nbsp; &nbsp; &nbsp;
-</p>
-### Over enrichment analysis (ORA) and Gene set enrichment analysis (GSEA)
-
-<p align="center">
-<img src="https://user-images.githubusercontent.com/45668229/166875037-6c2256c6-86a6-4d20-bbcb-7b22cb47ab09.png" width=58% height="400">
-<img src="https://user-images.githubusercontent.com/45668229/166875114-89edac5a-b946-43eb-b18e-f02d361b7220.png" width=40% height="400">
-</p>
-
-### Reading material or relevant articles
-[Explore about different normalization methods here](https://hbctraining.github.io/DGE_workshop/lessons/02_DGE_count_normalization.html)
-
-[Other emerging bulk RNASeq applications](https://doi.org/10.1093/bib/bbab259)
-
-[EdgeR](https://bioconductor.org/packages/release/bioc/vignettes/edgeR/inst/doc/edgeRUsersGuide.pdf)
-
-[Deseq2](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html)
-
-[PCAtools](https://bioconductor.org/packages/release/bioc/vignettes/PCAtools/inst/doc/PCAtools.html)
-
-[Reactome Pathway Analysis](https://www.bioconductor.org/packages/release/bioc/vignettes/ReactomePA/inst/doc/ReactomePA.html)
-
-#### Contact
-In case you have any queries please feel free to contact thind.amarinder@gmail.com for any other queries.
+- Original tutorial and dataset by **Amarinder Singh Thind**: [amarinderthind/RNA-seq-tutorial-for-gene-differential-expression-analysis](https://github.com/amarinderthind/RNA-seq-tutorial-for-gene-differential-expression-analysis)
+- [HBC Training: Count Normalization](https://hbctraining.github.io/DGE_workshop/lessons/02_DGE_count_normalization.html)
+- [DESeq2 Vignette](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html)
+- [edgeR User's Guide](https://bioconductor.org/packages/release/bioc/vignettes/edgeR/inst/doc/edgeRUsersGuide.pdf)
+- [PCAtools Vignette](https://bioconductor.org/packages/release/bioc/vignettes/PCAtools/inst/doc/PCAtools.html)
+- [ReactomePA Vignette](https://www.bioconductor.org/packages/release/bioc/vignettes/ReactomePA/inst/doc/ReactomePA.html)
